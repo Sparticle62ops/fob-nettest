@@ -1,0 +1,17 @@
+name: fob-join-test
+on:
+  workflow_dispatch:
+  push:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: join test
+        run: |
+          FOB_NAME=TheFoB FOB_JOIN_MSG= FOB_DIR=$PWD timeout 75 python3 fob.py || true
+          echo "=== status.json ==="
+          cat status.json || true
+          echo "=== bot.log ==="
+          tail -50 bot.log || true
