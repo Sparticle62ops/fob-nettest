@@ -58,6 +58,7 @@ class Conn:
         self.buf = b""
         self.comp_threshold = -1
         self.state = 2
+        self.seen = set()
     def send(self, data):
         if self.comp_threshold >= 0:
             if len(data) >= self.comp_threshold:
@@ -292,7 +293,7 @@ def main():
                 log("LOGIN REJECTED:", parse_text(body[1:].decode("utf-8", "replace")))
                 break
         else:
-            if pid not in getattr(c, "seen", set()):
+            if pid not in c.seen:
                 c.seen.add(pid)
                 log("PKT first 0x%02x len %d" % (pid, len(body)))
             if pid == 0x01 and not joined:
