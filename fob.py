@@ -374,6 +374,11 @@ def main():
                     rz = z if not flags & 4 else lz + z
                     POS["v"] = (rx, ry, rz, yaw, pitch)
                     send_posrot(c, rx, ry, rz, yaw, pitch, False)
+                    if st in ("air2", "boat_air", "protocol"):
+                        GRAV["stage"] = "done"
+                        GRAV["active"] = False
+                        save_status(state="online", reason="")
+                        log("SONAR VERIFICATION PASSED - forwarded to backend")
                     log("POSITION(verif) %.1f %.1f %.1f flags=%d stage=%s" % (rx, ry, rz, flags, st))
             elif pid == 0x22 and GRAV["active"]:
                 parse_blocks(body)
@@ -402,16 +407,19 @@ def main():
                 etype = body[i]
                 VEH["pending"] = etype
                 log("VEH: spawn object eid=%d type=%d" % (eid, etype))
-            elif pid == 0x30 and GRAV["active"]:
-                if VEH["pending"] == 1:      # boat
+            elif pid == 0x1B and GRAV["active"]:
+                # 1.8 Set Passengers rides in as Attach Entity: entityId i32, vehicleId i32
+                veh = struct.unpack(">i", body[4:8])[0] if len(body) >= 8 else 0
+                if veh != 0 and VEH["pending"] == 1:
                     GRAV["stage"] = "boat"
-                    log("VEH: boarded boat, starting steer loop")
-                elif VEH["pending"] == 10:   # minecart
+                    log("VEH: boarded boat (vehicle=%d), starting steer loop" % veh)
+                    threading.Thread(target=vehicle_loop, args=(c,), daemon=True).start()
+                elif veh != 0 and VEH["pending"] == 10:
                     GRAV["stage"] = "minecart"
-                    log("VEH: boarded minecart, starting steer loop")
+                    log("VEH: boarded minecart (vehicle=%d), starting steer loop" % veh)
+                    threading.Thread(target=vehicle_loop, args=(c,), daemon=True).start()
                 else:
-                    log("VEH: passengers set, pending=%s" % VEH["pending"])
-                threading.Thread(target=vehicle_loop, args=(c,), daemon=True).start()
+                    log("VEH: passengers set veh=%d pending=%s" % (veh, VEH["pending"]))
             elif pid == 0x13 and GRAV["active"]:
                 if GRAV["stage"] == "boat":
                     GRAV["stage"] = "boat_wait"
