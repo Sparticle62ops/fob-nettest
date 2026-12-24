@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
-      - run: FOB_DIR=$PWD FOB_NAME=FoB FOB_JOIN_MSG= timeout 100 python3 eag.py > eag_out.log 2>&1 || true
+      - run: FOB_DIR=$PWD FOB_NAME=FoB FOB_JOIN_MSG= timeout 100 python3 eag.py || true
       - run: |
-          echo "=== eag_out.log tail ==="
-          tail -60 eag_out.log || true
+          echo "=== eag.log tail ==="
+          tail -80 eag.log || true
