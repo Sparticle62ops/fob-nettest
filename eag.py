@@ -3,7 +3,9 @@
 import socket, ssl, os, base64, struct, zlib, json, sys, time, threading, random, string
 
 HOST = "eagler.carrot-craft.org"
-LOG = open("/workspace/fob/eag.log", "a", buffering=1)
+import os as _os
+_D = _os.environ.get("FOB_DIR", "/workspace/fob")
+LOG = open(_D + "/eag.log", "a", buffering=1)
 POS = {"v": None}
 MODE = "A"   # A: one MC packet per WS frame, no length prefix; B: varint-framed stream inside frames
 
