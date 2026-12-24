@@ -135,7 +135,6 @@ def fall_loop(c):
     # exact vanilla gravity (double math, 0.98f = 0.980000019073486328125) until the platform top
     delta = 0.0
     y = GRAV["fall_y"]
-    top = GRAV["platform_y"] + GRAV["block_h"]
     for _ in range(60):  # wait for the platform block packet, max ~3s
         if GRAV["platform_y"] is not None: break
         time.sleep(0.05)
@@ -187,36 +186,41 @@ def after_vehicle_keepalive(c):
         log("VEH: sent air posrot after minecart (y=%.1f)" % GRAV["air_y"])
 
 def parse_blocks(body):
-    # legacy multi block change: chunkX i32, chunkZ i32, 4-byte records (no count field)
+    # 1.8 multi block change: chunkX i32, chunkZ i32, varint count,
+    # records of [x<<4|z][y][varint of blockId<<4]
     try:
         cx, cz = struct.unpack(">ii", body[:8])
-        recs = body[8:]
-        n = len(recs) // 4
-        if n < 16:
-            log("BLOCKS: too short", body[:40].hex()); return
-        ys, ids_a, ids_b, xzs = [], [], [], []
-        for i in range(n):
-            b0, b1, b2, b3 = recs[4*i:4*i+4]
-            ys.append(b1)
-            xzs.append(b0)
-            ids_a.append((b2 << 4) | (b3 >> 4))       # 12-bit id<<4|meta packed in short
-            ids_b.append(((b2 & 0x0F) << 8) | b3)     # alternative packing
+        i = 8
+        n = 0
+        for k in range(5):
+            v = body[i]; i += 1
+            n |= (v & 0x7F) << (7*k)
+            if not v & 0x80: break
+        ys, ids, xzs = [], [], []
+        j = i
+        for r in range(n):
+            b0, b1 = body[j], body[j+1]
+            j += 2
+            sv = 0
+            for k in range(3):
+                v = body[j]; j += 1
+                sv |= (v & 0x7F) << (7*k)
+                if not v & 0x80: break
+            ys.append(b1); xzs.append(b0); ids.append(sv >> 4)
         def mode(lst):
             return max(set(lst), key=lst.count)
-        my, mid_a, mid_b = mode(ys), mode(ids_a), mode(ids_b)
-        log("BLOCKS: cx=%d cz=%d n=%d modeY=%d modeIdA=%d modeIdB=%d sampleRec=%s ySet=%s" % (
-            cx, cz, n, my, mid_a, mid_b, recs[:8].hex(), sorted(set(ys))[:6]))
-        py = my
-        bid = mid_a if mid_a in BLOCK_H else (mid_b if mid_b in BLOCK_H else None)
-        if bid is None:
-            log("BLOCKS: unknown block id (A=%d B=%d); assuming full block" % (mid_a, mid_b))
-            bid, h = mid_a, 1.0
-        else:
-            h = BLOCK_H[bid]
-        GRAV["platform_y"] = py
+        my, mid = mode(ys), mode(ids)
+        log("BLOCKS: cx=%d cz=%d n=%d modeY=%d modeId=%d xzSet=%s rec1=%s" % (
+            cx, cz, n, my, mid, sorted(set(xzs))[:6], body[i:i+8].hex()))
+        bid = mid
+        h = BLOCK_H.get(bid)
+        if h is None:
+            log("BLOCKS: unknown block id %d; assuming full block" % bid)
+            h = 1.0
+        GRAV["platform_y"] = my
         GRAV["block_h"] = h
         GRAV["block_id"] = bid
-        log("BLOCKS: platform_y=%d block_id=%d height=%.4f" % (py, bid, h))
+        log("BLOCKS: platform_y=%d block_id=%d height=%.4f" % (my, bid, h))
     except Exception as e:
         log("BLOCKS parse failed:", repr(e), body[:60].hex())
 
