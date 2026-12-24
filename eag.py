@@ -326,8 +326,16 @@ def main():
             txt, j = rstr(p, 0)
             log("CHAT:", parse_text(txt))
         elif pid == 0x40 or (pid == 0x23):
-            log("KICKED:", parse_text(p[1:].decode("utf-8", "replace")))
+            try:
+                ln2, j2 = rvs(p, 0)
+                kicktxt = p[j2:j2+ln2].decode("utf-8", "replace") if j2+ln2 <= len(p) else p.decode("utf-8", "replace")
+            except Exception:
+                kicktxt = p.decode("utf-8", "replace")
+            log("KICKED_FULL:", kicktxt)
+            log("KICKED:", parse_text(kicktxt))
             break
+        elif pid == 0x09:
+            log("AUTH-REQ packet 0x09 payload:", p.hex() or "(empty)")
         elif pid == 0x33:
             pass
         else:
