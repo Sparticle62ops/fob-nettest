@@ -21,6 +21,9 @@ def save_status(**kw):
     except Exception: pass
 
 POS = {"v": None}
+PASS_N = [0]
+RERUN = {"v": False}
+HB_N = [0]
 GRAV = {"air_y": None, "fall_y": None, "delta": 0.0, "active": False, "landed": False,
         "platform_y": None, "block_h": None, "block_id": None, "yaw": 0.0, "pitch": 0.0,
         "stage": "idle"}  # idle air fall protocol boat boat_wait boat_air minecart minecart_wait air2 done
@@ -251,8 +254,15 @@ def heartbeat(c):
         except Exception:
             pass
 
+def reset_verify():
+    GRAV.update({"air_y": None, "fall_y": None, "delta": 0.0, "active": False, "landed": False,
+                 "platform_y": None, "block_h": None, "block_id": None, "yaw": 0.0, "pitch": 0.0,
+                 "stage": "idle"})
+    VEH["pending"] = None
+
 def main():
-    log("=== FoB boot", time.strftime("%Y-%m-%d %H:%M:%S"))
+    reset_verify()
+    log("=== FoB boot (pass %d)" % PASS_N[0], time.strftime("%Y-%m-%d %H:%M:%S"))
     save_status(state="connecting", reason="")
     _px = os.environ.get("FOB_PROXY", "")
     if _px:
@@ -308,10 +318,10 @@ def main():
                     c.send(b"\x17" + mstr("MC|Brand") + mstr("vanilla"))    # Plugin Message
                 except Exception as e:
                     log("post-join packets failed", repr(e))
-                save_status(state="verifying", reason="sonar gravity check")
+                save_status(state="verifying" if PASS_N[0] == 1 else "online", reason="sonar gravity check" if PASS_N[0] == 1 else "")
                 joined = True
-                if not any(t.name == "hb" for t in threading.enumerate()):
-                    threading.Thread(target=heartbeat, args=(c,), name="hb", daemon=True).start()
+                HB_N[0] += 1
+                threading.Thread(target=heartbeat, args=(c,), name="hb-%d" % HB_N[0], daemon=True).start()
             elif pid == 0x00:
                 aid, i = 0, 0
                 for k in range(5):
@@ -374,11 +384,12 @@ def main():
                     rz = z if not flags & 4 else lz + z
                     POS["v"] = (rx, ry, rz, yaw, pitch)
                     send_posrot(c, rx, ry, rz, yaw, pitch, False)
-                    if st in ("air2", "boat_air", "protocol"):
+                    if st in ("air2", "boat_air", "protocol") or PASS_N[0] > 1:
                         GRAV["stage"] = "done"
                         GRAV["active"] = False
                         save_status(state="online", reason="")
-                        log("SONAR VERIFICATION PASSED - forwarded to backend")
+                        if PASS_N[0] > 1:
+                            log("REAL JOIN OK - FoB is in the game")
                     log("POSITION(verif) %.1f %.1f %.1f flags=%d stage=%s" % (rx, ry, rz, flags, st))
             elif pid == 0x22 and GRAV["active"]:
                 parse_blocks(body)
@@ -443,8 +454,21 @@ def main():
                 ktxt, _ki = rstr(body, 0)
                 kick = parse_text(ktxt)
                 log("KICKED (play, 0x40):", kick)
-                save_status(state="kicked", reason=kick[:200])
+                if "successfully passed" in kick.lower() and PASS_N[0] < 3:
+                    save_status(state="verified", reason=kick[:150])
+                    RERUN["v"] = True
+                    PASS_N[0] += 1
+                else:
+                    save_status(state="kicked", reason=kick[:200])
                 break
 
 if __name__ == "__main__":
-    main()
+    while True:
+        RERUN["v"] = False
+        if PASS_N[0] == 0:
+            PASS_N[0] = 1
+        main()
+        if not RERUN["v"] or PASS_N[0] >= 3:
+            break
+        time.sleep(1.5)
+        log("VERIFIED: reconnecting for the real join")
